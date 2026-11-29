@@ -1,8 +1,5 @@
-# Secrets
-.env
-.env.*
 
-# Python environments
+# Python virtual environments
 .venv/
 venv/
 
@@ -10,5 +7,58 @@ venv/
 __pycache__/
 *.py[cod]
 
+# Environment variables and secrets
+.env
+.env.*
+
+# Keep the example configuration
+!.env.example
+
 # Local databases
 *.db
+
+# Frontend dependencies
+node_modules/
+dist/
+
+# Editor and operating system files
+.vscode/
+.DS_Store
+Thumbs.db
+
+# DevGuardian local and generated files
+release-safety-backup/
+backend-audit.zip
+devguardian-demo/
+
+# Backend secrets and runtime data
+backend/.env
+backend/.env.*
+backend/devguardian.db
+backend/uploads/
+backend/upload_test_sample/
+backend/upload_test_sample.zip
+backend/.pytest_cache/
+backend/.venv/
+backend/__pycache__/
+
+# Temporary backups
+backend/*.bak
+backend/*.backup*
+backend/*.before-*
+backend/*.pre-final-backup
+
+# Generated files across project folders
+**/__pycache__/
+**/.pytest_cache/
+**/*.py[cod]
+
+# Temporary source backups
+**/*.bak
+**/*.backup
+**/*.backup-*
+**/*.before-*
+**/*.pre-final-backup
+
+# Local environment inventory
+backend/installed_packages.txt
