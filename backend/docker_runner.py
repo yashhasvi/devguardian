@@ -29,45 +29,6 @@ def _run_command(command, timeout):
             command,
             capture_output=True,
             text=True,
-            timeout=timeout,
-            check=False,
-        )
-
-        return {
-            "returncode": result.returncode,
-            "stdout": result.stdout or "",
-            "stderr": result.stderr or "",
-            "timed_out": False,
-        }
-
-    except subprocess.TimeoutExpired as exc:
-        stdout = exc.stdout or ""
-        stderr = exc.stderr or ""
-
-        if isinstance(stdout, bytes):
-            stdout = stdout.decode(errors="replace")
-
-        if isinstance(stderr, bytes):
-            stderr = stderr.decode(errors="replace")
-
-        return {
-            "returncode": -1,
-            "stdout": stdout,
-            "stderr": stderr + "\nCommand timed out.",
-            "timed_out": True,
-        }
-
-    except FileNotFoundError as exc:
-        raise DockerRunnerError(
-            "Docker CLI was not found. Install Docker Desktop and "
-            "make sure its command-line tools are available."
-        ) from exc
-def _run_command(command, timeout):
-    try:
-        result = subprocess.run(
-            command,
-            capture_output=True,
-            text=True,
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
