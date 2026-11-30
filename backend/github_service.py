@@ -58,18 +58,18 @@ class GitHubAPIError(Exception):
 
 def get_headers(token=None):
     token = token or os.getenv("GITHUB_TOKEN")
-
-    if not token:
-        raise GitHubAPIError(
-            "GitHub access token is missing."
-        )
-
-    return {
-        "Authorization": f"Bearer {token}",
+    headers = {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
         "User-Agent": "DevGuardian",
     }
+
+    # Public repositories, including the no-login demo, may be read anonymously.
+    # Private repository operations still pass the authenticated user's token.
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    return headers
 
 
 def _validate_repo(repo):
