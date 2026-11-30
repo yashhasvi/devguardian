@@ -17,7 +17,7 @@ import {
 const API = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 const REPO = 'yashhasvi/devguardian-demo'
 const RUN_ID = '45779031691'
-const BASE = `${API}/api/github/yashhasvi/devguardian-demo/runs/${RUN_ID}`
+// The backend supplies the current failed demo run ID.
 
 function StatCard({ icon: Icon, label, value, detail, tone = 'default' }) {
   const tones = {
@@ -77,9 +77,16 @@ function Timeline({ events }) {
     return <p className="text-sm text-slate-500">No timeline events available.</p>
   }
 
+  const visibleEvents = events.some(event => event.step_key)
+    ? Array.from(events.reduce((latest, event) => {
+        latest.set(event.step_key || event.label, event)
+        return latest
+      }, new Map()).values())
+    : events
+
   return (
     <div className="space-y-0">
-      {events.map((event, index) => {
+      {visibleEvents.map((event, index) => {
         const done = event.status === 'completed'
         const running = event.status === 'running'
 
@@ -118,6 +125,8 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [showDashboard, setShowDashboard] = useState(false)
   const [demoStarting, setDemoStarting] = useState(false)
+  const [demoRunId, setDemoRunId] = useState(null)
+  const demoBase = `${API}/api/github/${REPO}/runs/${demoRunId || RUN_ID}`
   const [error, setError] = useState('')
   const [lastUpdated, setLastUpdated] = useState(null)
   const [uploadFile, setUploadFile] = useState(null)
@@ -231,7 +240,7 @@ function App() {
     setError('')
 
     try {
-      const response = await fetch(`${BASE}/result`)
+      const response = await fetch(`${demoBase}/result`)
       if (!response.ok) {
         throw new Error(
           response.status === 404
@@ -274,6 +283,7 @@ function App() {
         )
       }
 
+      setDemoRunId(result.run_id)
       setShowDashboard(true)
     } catch (err) {
       setError(err.message || 'Could not start the demo investigation.')
@@ -511,7 +521,7 @@ function App() {
     let stopped = false
     const refresh = async () => {
       try {
-        const response = await fetch(`${BASE}/result`)
+        const response = await fetch(`${demoBase}/result`)
         if (response.status === 404) return
         if (!response.ok) throw new Error(`Result API returned HTTP ${response.status}`)
         const resultData = await response.json()
@@ -1218,7 +1228,7 @@ function App() {
                 <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
                 Refresh
               </button>
-              <a href={`https://github.com/${REPO}/actions/runs/${RUN_ID}`} target="_blank" rel="noreferrer"
+              <a href={`https://github.com/${REPO}/actions/runs/${demoRunId || RUN_ID}`} target="_blank" rel="noreferrer"
                 className="inline-flex items-center gap-2 rounded-lg bg-violet-500 px-3 py-2 text-xs font-semibold text-white transition hover:bg-violet-400">
                 <GitBranch size={14} /> GitHub <ArrowUpRight size={13} />
               </a>
@@ -1252,7 +1262,7 @@ function App() {
                     <div className="mb-3 flex flex-wrap items-center gap-2">
                       <StatusPill status={workflow?.status || execution?.status} />
                       <span className="rounded-full border border-white/[0.08] px-2.5 py-1 text-xs text-slate-400">GitHub Actions</span>
-                      <span className="rounded-full border border-white/[0.08] px-2.5 py-1 text-xs text-slate-400">Run #{workflow?.github_run_id || RUN_ID}</span>
+                      <span className="rounded-full border border-white/[0.08] px-2.5 py-1 text-xs text-slate-400">Run #{workflow?.github_run_id || demoRunId || RUN_ID}</span>
                     </div>
                     <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
                       {demoStatus === 'recovered' ? 'Your build is recovered.' :
@@ -1405,7 +1415,7 @@ function App() {
 
                 <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-5 text-xs text-slate-600">
                   <span className="flex items-center gap-2"><ShieldCheck size={14} /> Powered by DevGuardian Â· AI + Docker verification</span>
-                  <span>Run ID: {workflow?.github_run_id || RUN_ID}</span>
+                  <span>Run ID: {workflow?.github_run_id || demoRunId || RUN_ID}</span>
                 </footer>
               </>
             ) : null}
