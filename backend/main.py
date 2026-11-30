@@ -155,13 +155,25 @@ def start_demo_analysis(background_tasks: BackgroundTasks):
             if run.get("status") == "completed"
             and run.get("conclusion") == "failure"
         ]
-        if not failed_runs:
-            raise HTTPException(
-                status_code=404,
-                detail="No completed failed workflow was found in the public demo repository.",
-            )
-
-        run_data = failed_runs[0]
+        # Prefer the newest real failed run. Keep the known demo run as a
+        # fallback so the public demo remains explorable if the repository's
+        # most recent CI run happens to be green.
+        if failed_runs:
+            run_data = failed_runs[0]
+        else:
+            fallback_run_id = 45779031691
+            try:
+                run_data = get_workflow_run(repository, fallback_run_id)
+            except GitHubAPIError as exc:
+                raise HTTPException(
+                    status_code=404,
+                    detail="No accessible failed workflow run is available for the public demo.",
+                ) from exc
+            if run_data.get("conclusion") != "failure":
+                raise HTTPException(
+                    status_code=404,
+                    detail="The configured demo workflow is no longer a failed run. Trigger a fresh failing demo workflow.",
+                )
         run_id = int(run_data["id"])
 
         claim = claim_workflow_run(repository, run_data)
