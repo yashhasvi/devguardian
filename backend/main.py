@@ -147,15 +147,22 @@ def register_repository(data: RepositoryCreate):
 def start_demo_analysis(background_tasks: BackgroundTasks):
     """Queue the known public demo workflow for a real investigation."""
     repository = "yashhasvi/devguardian-demo"
-    run_id = 45779031691
 
     try:
-        run_data = get_workflow_run(repository, run_id)
-        if run_data.get("conclusion") != "failure":
+        recent_runs = get_workflow_runs(repository, limit=50)
+        failed_runs = [
+            run for run in recent_runs
+            if run.get("status") == "completed"
+            and run.get("conclusion") == "failure"
+        ]
+        if not failed_runs:
             raise HTTPException(
-                status_code=409,
-                detail="The configured demo workflow is no longer a failed run.",
+                status_code=404,
+                detail="No completed failed workflow was found in the public demo repository.",
             )
+
+        run_data = failed_runs[0]
+        run_id = int(run_data["id"])
 
         claim = claim_workflow_run(repository, run_data)
         workflow = claim["workflow_run"]
@@ -906,7 +913,7 @@ def _build_project_analysis_report(
         "# DevGuardian Project Investigation",
         "",
         f"- Project: `{project_name}`",
-        f"- AI confidence: `{confidence:.0%}`",
+        f"- AI confidence estimate (not test verification): `{confidence:.0%}`",
         f"- Repair attempts: `{attempts}`",
         "",
         "## Root cause",
@@ -919,7 +926,16 @@ def _build_project_analysis_report(
         _summary_text(baseline),
     ]
 
-    if verification:
+    if verification and verification.get("status") == "not_run":
+        lines += [
+            "",
+            "## Test verification",
+            "- Result: **Not run - Docker unavailable**",
+            f"- Original tests: {_summary_text(verification.get('baseline'))}",
+            "- Tests after patch: Not run - the proposed patch has not been executed.",
+            f"- Runner detail: {verification.get('verification_error', 'Docker is unavailable in this hosted environment.')}",
+        ]
+    elif verification:
         lines += [
             "",
             "## Docker verification",
@@ -1153,6 +1169,15 @@ def process_uploaded_project(
             file_path = repair.get("file_path")
             patched_content = repair.get("patched_content")
 
+            if attempt == 1:
+                add_project_analysis_event(
+                    analysis_id,
+                    "analysis",
+                    "Groq analysis completed",
+                    status="completed",
+                    details="Root-cause analysis and patch proposal have been generated.",
+                )
+
             if not file_path or not patched_content:
                 break
 
@@ -1176,14 +1201,22 @@ def process_uploaded_project(
                     "baseline": baseline,
                     "after": None,
                     "patch_diff": patch_diff,
+                    "verification_error": baseline.get("logs", "")[-1500:],
                 }
 
                 add_project_analysis_event(
                     analysis_id,
-                    "review",
-                    "Proposed patch generated; Docker verification was not run",
+                    "verification",
+                    "Test verification skipped - Docker unavailable",
                     status="completed",
-                    details="Human review is required before applying this patch.",
+                    details="The proposed patch was generated but was not executed. No test-pass claim is made.",
+                )
+                add_project_analysis_event(
+                    analysis_id,
+                    "review",
+                    "Proposed patch ready for human review",
+                    status="completed",
+                    details="Review the diff before applying it. The uploaded original remains unchanged.",
                 )
                 break
 
@@ -1312,7 +1345,13 @@ def process_uploaded_project(
                 else []
             ),
             tests_before_summary=_summary_text(before) if before else baseline_summary,
-            tests_after_summary=_summary_text(after) if after else None,
+            tests_after_summary=(
+                _summary_text(after)
+                if after
+                else "Not run - Docker unavailable; proposed patch is unverified."
+                if verification and verification.get("status") == "not_run"
+                else None
+            ),
             docker_logs=docker_logs,
             report_markdown=report,
         )
@@ -1322,9 +1361,15 @@ def process_uploaded_project(
             "completed" if recovered else "review",
             "Docker verified the proposed repair"
             if recovered
-            else "Investigation requires human review",
-            status="completed" if recovered else "failed",
+            else "Investigation saved; human review required",
+            status="completed",
             details=report[:1500],
+        )
+        add_project_analysis_event(
+            analysis_id,
+            "completed",
+            "Investigation report saved",
+            status="completed",
         )
 
     except Exception as exc:
