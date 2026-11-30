@@ -45,6 +45,7 @@ from github_service import (
     get_repository_info,
     get_latest_commits,
     get_workflow_runs,
+    get_workflow_run,
     investigate_workflow_run,
     download_repository_snapshot,
 )
@@ -140,6 +141,49 @@ def register_repository(data: RepositoryCreate):
             status_code=409,
             detail=str(exc),
         ) from exc
+
+
+@app.post("/api/demo/analyze", status_code=202)
+def start_demo_analysis(background_tasks: BackgroundTasks):
+    """Queue the known public demo workflow for a real investigation."""
+    repository = "yashhasvi/devguardian-demo"
+    run_id = 45779031691
+
+    try:
+        run_data = get_workflow_run(repository, run_id)
+        if run_data.get("conclusion") != "failure":
+            raise HTTPException(
+                status_code=409,
+                detail="The configured demo workflow is no longer a failed run.",
+            )
+
+        claim = claim_workflow_run(repository, run_data)
+        workflow = claim["workflow_run"]
+
+        if claim["accepted"]:
+            background_tasks.add_task(
+                process_failure,
+                repository,
+                run_id,
+                workflow["id"],
+            )
+
+        return JSONResponse(
+            status_code=202,
+            content={
+                "success": True,
+                "repository": repository,
+                "run_id": run_id,
+                "status": "queued" if claim["accepted"] else workflow["status"],
+                "message": (
+                    "Demo investigation queued."
+                    if claim["accepted"]
+                    else "Existing demo investigation loaded."
+                ),
+            },
+        )
+    except GitHubAPIError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.get("/api/repositories")
@@ -420,7 +464,16 @@ def _build_repair_report(repo_full, run_id, root_cause, confidence,
         "## Proposed change",
         patch_summary or "No patch was generated.",
     ]
-    if verification:
+    if verification and verification.get("status") == "not_run":
+        lines += [
+            "",
+            "## Test verification",
+            "- Result: **Not run - Docker unavailable**",
+            f"- Original workflow result: {_summary_text(verification.get('baseline'))}",
+            "- After patch: Not run; the proposed patch is unverified.",
+            f"- Runner detail: {verification.get('verification_error', 'Docker is unavailable in this environment.')}",
+        ]
+    elif verification:
         lines += [
             "",
             "## Docker verification",
@@ -551,11 +604,43 @@ def process_failure(repo_full: str, run_id: int, workflow_run_db_id: int):
                 add_timeline_event(execution_id, f"docker_attempt_{attempt}",
                                    f"Verifying repair attempt {attempt} in Docker",
                                    status="running")
-                verification = verify_patch(
-                    repo_path=repo_root,
-                    file_path=file_path,
-                    patched_content=patched_content,
-                )
+                try:
+                    verification = verify_patch(
+                        repo_path=repo_root,
+                        file_path=file_path,
+                        patched_content=patched_content,
+                    )
+                except DockerRunnerError as exc:
+                    original_content = files_context[file_path]
+                    patch_diff = "".join(difflib.unified_diff(
+                        original_content.splitlines(keepends=True),
+                        patched_content.splitlines(keepends=True),
+                        fromfile=f"a/{file_path}",
+                        tofile=f"b/{file_path}",
+                    ))
+                    log_text = logs.get("log_excerpt") or ""
+                    summary_lines = [
+                        line.strip()
+                        for line in log_text.splitlines()
+                        if re.search(r"\d+\s+(?:passed|failed|errors?|skipped)", line, re.I)
+                    ]
+                    baseline_summary = (
+                        summary_lines[-1]
+                        if summary_lines
+                        else "GitHub Actions reported a failed test run; exact counts unavailable."
+                    )
+                    verification = {
+                        "status": "not_run",
+                        "baseline": {
+                            "summary": {"raw": baseline_summary},
+                            "logs": log_text[-3000:],
+                        },
+                        "after": None,
+                        "patch_diff": patch_diff,
+                        "verification_error": str(exc)[:1500],
+                    }
+                    break
+
                 if verification.get("status") == "recovered":
                     break
 
@@ -598,15 +683,25 @@ def process_failure(repo_full: str, run_id: int, workflow_run_db_id: int):
                 patch_diff=patch_diff,
                 files_modified_json=[repair["file_path"]] if repair and repair.get("file_path") else [],
                 tests_before_summary=_summary_text(before) if before else None,
-                tests_after_summary=_summary_text(after) if after else None,
+                tests_after_summary=(
+                    _summary_text(after)
+                    if after
+                    else "Not run - Docker unavailable; proposed patch is unverified."
+                    if verification and verification.get("status") == "not_run"
+                    else None
+                ),
                 docker_logs=docker_logs,
                 report_markdown=report,
             )
             add_timeline_event(
                 execution_id, "verified",
                 "Docker verified the repair" if current_status == "recovered"
-                else "Repair requires human review",
-                status="completed" if current_status == "recovered" else "failed",
+                else (
+                    "Docker verification unavailable; repair requires human review"
+                    if verification and verification.get("status") == "not_run"
+                    else "Repair requires human review"
+                ),
+                status="completed",
                 details=report[:1500],
             )
             save_workflow_run(repo_full, {
