@@ -989,15 +989,15 @@ function App() {
                 ? 'Not run'
                 : afterSummary.match(/(\d+) passed/)?.[1] ?? 'N/A'}
               detail={afterSummary}
-              tone="green"
+              tone={afterSummary.toLowerCase().includes('not run') ? 'default' : 'green'}
             />
             <StatCard
               icon={Sparkles}
-              label="AI confidence"
-              value={analysis?.confidence != null
+              label="AI confidence estimate"
+              value={analysis?.confidence > 0
                 ? `${Math.round(analysis.confidence * 100)}%`
-                : '?'}
-              detail="Root-cause analysis confidence"
+                : 'Not provided'}
+              detail="Model estimate only; not a measure of test verification"
               tone="purple"
             />
           </section>
