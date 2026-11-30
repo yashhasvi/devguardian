@@ -224,13 +224,19 @@ function App() {
     setError('')
 
     try {
+      const investigationResponse = await fetch(`${BASE}/investigation`)
+
+      if (!investigationResponse.ok) {
+        throw new Error(`Investigation failed: HTTP ${investigationResponse.status}`)
+      }
+
       const [resultResponse, timelineResponse, reportResponse] = await Promise.all([
         fetch(`${BASE}/result`),
         fetch(`${BASE}/timeline`),
         fetch(`${BASE}/report`),
       ])
 
-      if (!resultResponse.ok) throw new Error(`Investigation API returned HTTP ${resultResponse.status}`)
+      if (!resultResponse.ok) throw new Error(`Result API returned HTTP ${resultResponse.status}`)
       if (!timelineResponse.ok) throw new Error(`Timeline API returned HTTP ${timelineResponse.status}`)
       if (!reportResponse.ok) throw new Error(`Report API returned HTTP ${reportResponse.status}`)
 
