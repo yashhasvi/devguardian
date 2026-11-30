@@ -51,7 +51,7 @@ from github_service import (
 
 from log_tool import extract_pytest_failures
 from agent_fixer import generate_repair
-from docker_runner import verify_patch, run_baseline_tests
+from docker_runner import DockerRunnerError, verify_patch, run_baseline_tests
 from github_projects import router as github_projects_router
 
 
@@ -846,6 +846,7 @@ def process_uploaded_project(
 
     baseline = None
     verification = None
+    source_only = False
     repair = None
     previous_attempts = []
 
@@ -863,25 +864,46 @@ def process_uploaded_project(
             status="running",
         )
 
-        if not _has_pytest_project(project_path):
+        try:
+            baseline = run_baseline_tests(project_path)
+        except DockerRunnerError as exc:
+            source_only = True
+            baseline = {
+                "returncode": -1,
+                "logs": f"Docker verification was not run: {exc}",
+                "summary": {
+                    "raw": "Not run - Docker unavailable",
+                    "failed": [],
+                    "errors": [],
+                },
+                "timed_out": False,
+            }
+
+            add_project_analysis_event(
+                analysis_id,
+                "baseline",
+                "Docker unavailable; continuing with source-only AI analysis",
+                status="completed",
+                details=str(exc)[:3000],
+            )
+
+        if not source_only and not _has_pytest_project(project_path):
             raise RuntimeError(
                 "No pytest test files were found in the uploaded project."
             )
-
-        baseline = run_baseline_tests(project_path)
 
         add_project_analysis_event(
             analysis_id,
             "baseline",
             "Original test execution completed",
-            status="completed" if baseline["returncode"] == 0 else "failed",
+            status="completed" if source_only or baseline["returncode"] == 0 else "failed",
             details=baseline.get("logs", "")[-3000:],
         )
 
         baseline_summary = _summary_text(baseline)
 
         # A passing baseline is not a repair.
-        if baseline["returncode"] == 0:
+        if not source_only and baseline["returncode"] == 0:
             root_cause = (
                 "The original project tests are already passing. "
                 "No failing test was found for DevGuardian to repair."
@@ -917,7 +939,7 @@ def process_uploaded_project(
             return
 
         # A timeout or infrastructure error is not automatically a code bug.
-        if baseline.get("timed_out"):
+        if not source_only and baseline.get("timed_out"):
             raise RuntimeError(
                 "The original test execution timed out. "
                 "Automatic repair was skipped."
@@ -938,10 +960,20 @@ def process_uploaded_project(
         if not isinstance(failure_text, str):
             failure_text = str(failure_text)
 
+        if source_only:
+            failed_tests = []
+            failure_text = (
+                "Docker is unavailable in this hosted environment. "
+                "Tests were NOT run. Analyse the uploaded Python source "
+                "files for clear, evidence-based defects and propose a "
+                "minimal patch only if justified. Do not claim tests passed "
+                "or that the patch was verified. If uncertain, return no patch."
+            )
+
         # Do not send arbitrary Docker/build errors to the repair model.
         summary = baseline.get("summary") or {}
 
-        if (
+        if not source_only and (
             not summary.get("failed")
             and not summary.get("errors")
         ):
@@ -1020,6 +1052,7 @@ def process_uploaded_project(
                 files=files_context,
                 editable_files=editable_files,
                 previous_attempts=previous_attempts,
+                analysis_mode="source_only" if source_only else "ci_failure",
             )
 
             file_path = repair.get("file_path")
@@ -1032,6 +1065,32 @@ def process_uploaded_project(
                 raise RuntimeError(
                     "AI selected a file outside the editable allowlist."
                 )
+
+            if source_only:
+                source_file = Path(project_path) / file_path
+                original_content = source_file.read_text(encoding="utf-8")
+                patch_diff = "".join(difflib.unified_diff(
+                    original_content.splitlines(keepends=True),
+                    patched_content.splitlines(keepends=True),
+                    fromfile=f"a/{file_path}",
+                    tofile=f"b/{file_path}",
+                ))
+
+                verification = {
+                    "status": "not_run",
+                    "baseline": baseline,
+                    "after": None,
+                    "patch_diff": patch_diff,
+                }
+
+                add_project_analysis_event(
+                    analysis_id,
+                    "review",
+                    "Proposed patch generated; Docker verification was not run",
+                    status="completed",
+                    details="Human review is required before applying this patch.",
+                )
+                break
 
             update_project_analysis(
                 analysis_id,
