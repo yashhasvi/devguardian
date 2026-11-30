@@ -564,7 +564,7 @@ function App() {
             </h1>
             <p className="mx-auto mt-6 max-w-2xl text-sm leading-7 text-slate-400 sm:text-base">
               Investigate GitHub Actions failures, identify root causes, generate repairs
-              and verify proposed changes in an isolated Docker environment.
+              and verify proposed changes in an isolated test runner when available.
             </p>
           </div>
 
@@ -576,8 +576,8 @@ function App() {
               <p className="mt-6 text-xs font-semibold tracking-widest text-violet-300">QUICK START</p>
               <h2 className="mt-2 text-xl font-semibold text-white">Explore the existing demo</h2>
               <p className="mt-3 text-sm leading-6 text-slate-400">
-                Explore a real failed workflow, AI investigation and Docker-verified repair.
-                No GitHub login required.
+                Explore a real failed workflow, its AI investigation and proposed repair.
+                No GitHub login required. Test verification is shown only when it actually runs.
               </p>
               <div className="mt-5 rounded-lg border border-white/[0.06] bg-[#090e16] p-3">
                 <p className="text-xs text-slate-500">DEMO REPOSITORY</p>
