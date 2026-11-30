@@ -43,7 +43,7 @@ REPAIR_SCHEMA = {
 SYSTEM_INSTRUCTIONS = """
 You are DevGuardian, an expert software debugging and repair agent.
 
-Investigate the CI failure using the supplied logs, tests and source files.
+Investigate the supplied software problem using the available logs, tests and source files.
 
 Rules:
 1. Base your reasoning only on supplied evidence.
@@ -102,6 +102,7 @@ def generate_repair(
     editable_files,
     previous_attempts=None,
     model=None,
+    analysis_mode="ci_failure",
 ):
     """
     Ask Groq to investigate a CI failure and propose one file repair.
@@ -151,6 +152,15 @@ def generate_repair(
         remaining -= len(excerpt)
 
     context = {
+        "analysis_mode": analysis_mode,
+        "analysis_instructions": (
+            "Tests were NOT run. Do not claim a confirmed test failure "
+            "or successful verification. Only propose a repair supported "
+            "by clear source evidence. If uncertain, return null for "
+            "file_path, find_text and replace_text."
+            if analysis_mode == "source_only"
+            else "Investigate the supplied CI failure using the test evidence."
+        ),
         "failure_text": (failure_text or "")[:12_000],
         "failed_tests": (failed_tests or [])[:100],
         "editable_files": sorted(editable_files),
@@ -175,7 +185,7 @@ def generate_repair(
             {
                 "role": "user",
                 "content": (
-                    "Investigate the following CI failure and propose a repair.\n"
+                    "Investigate the supplied software problem and propose a repair.\n"
                     "Your response MUST be exactly one valid JSON object.\n"
                     "Do not use Markdown fences or text outside the JSON.\n"
                     "Include exactly these keys: root_cause, confidence, "

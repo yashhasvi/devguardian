@@ -1,3 +1,10 @@
+if (typeof window !== "undefined" && !window.__devguardianFetchWithCredentials) {
+    window.__devguardianFetchWithCredentials = true;
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = (input, init = {}) =>
+        originalFetch(input, { ...init, credentials: "include" });
+}
+
 import { useCallback, useEffect, useState } from 'react'
 import {
   Activity, AlertCircle, ArrowUpRight, Bot, Check,
@@ -1036,7 +1043,7 @@ function App() {
                     }`}>
                       {recovered ? 'Repair verified' :
                         passedAlready ? 'No repair needed' :
-                          status === 'needs_human_review' ? 'Human review required' :
+                          status === 'needs_human_review' ? 'Human review required - not verified' :
                             status === 'failed' ? 'Investigation failed' :
                               'Verification pending'}
                     </p>
@@ -1045,7 +1052,9 @@ function App() {
                         ? 'The original tests already passed.'
                         : recovered
                           ? 'The proposed repair passed Docker verification.'
-                          : 'The backend will display the actual verification outcome here.'}
+                          : status === 'needs_human_review'
+                            ? 'Review the proposed patch carefully. Docker has not verified this change.'
+                            : 'The backend will display the actual verification outcome here.'}
                     </p>
                   </div>
                   <div className="mt-5 space-y-3">

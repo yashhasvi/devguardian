@@ -72,7 +72,7 @@ app = FastAPI(
 app.include_router(github_projects_router)
 
 from github_auth import router as github_auth_router
-from github_auth import _get_session
+from github_auth import _get_session, _get_access_token
 app.include_router(github_auth_router)
 
 from project_uploads import router as project_upload_router
@@ -226,21 +226,20 @@ def list_runs(owner: str, repo: str):
 
 
 @app.get("/api/github/{owner}/{repo}/runs/{run_id}/investigation")
-def run_investigation(owner: str, repo: str, run_id: int):
+def run_investigation(owner: str, repo: str, run_id: int, request: Request):
     try:
+        account = _get_session(request)
+        access_token = _get_access_token(account)
         result = investigate_workflow_run(
             f"{owner}/{repo}",
             run_id,
+            access_token=access_token,
         )
-
         return JSONResponse(content=result)
-
+    except HTTPException:
+        raise
     except GitHubAPIError as exc:
-        raise HTTPException(
-            status_code=502,
-            detail=str(exc),
-        ) from exc
-
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 def _extract_concise_error(failure_text):
     """Extract a useful error line instead of a full traceback."""

@@ -1,4 +1,4 @@
-﻿
+
 import base64
 import binascii
 import io
@@ -191,22 +191,24 @@ def get_workflow_runs(repo, limit=10):
     return result.get("workflow_runs", [])
 
 
-def get_workflow_run(repo, run_id):
+def get_workflow_run(repo, run_id, access_token=None):
     repo = _validate_repo(repo)
     run_id = _validate_run_id(run_id)
 
     return _request_json(
-        f"{BASE_URL}/repos/{repo}/actions/runs/{run_id}"
+        f"{BASE_URL}/repos/{repo}/actions/runs/{run_id}",
+        access_token=access_token,
     )
 
 
-def get_workflow_jobs(repo, run_id):
+def get_workflow_jobs(repo, run_id, access_token=None):
     repo = _validate_repo(repo)
     run_id = _validate_run_id(run_id)
 
     result = _request_json(
         f"{BASE_URL}/repos/{repo}/actions/runs/{run_id}/jobs",
         params={"per_page": 100},
+        access_token=access_token,
     )
 
     return result.get("jobs", [])
@@ -226,7 +228,7 @@ def _redact(text):
     return text
 
 
-def get_workflow_logs(repo, run_id):
+def get_workflow_logs(repo, run_id, access_token=None):
     """Download and safely extract GitHub Actions log archives."""
     repo = _validate_repo(repo)
     run_id = _validate_run_id(run_id)
@@ -515,11 +517,11 @@ def get_file_content(repo, path, ref):
     return _redact(text)
 
 
-def investigate_workflow_run(repo, run_id):
+def investigate_workflow_run(repo, run_id, access_token=None):
     repo = _validate_repo(repo)
 
-    run = get_workflow_run(repo, run_id)
-    jobs = get_workflow_jobs(repo, run_id)
+    run = get_workflow_run(repo, run_id, access_token)
+    jobs = get_workflow_jobs(repo, run_id, access_token)
 
     failed_jobs = [
         {
@@ -544,7 +546,7 @@ def investigate_workflow_run(repo, run_id):
     log_analysis = None
 
     if run.get("conclusion") == "failure":
-        log_data = get_workflow_logs(repo, run_id)
+        log_data = get_workflow_logs(repo, run_id, access_token)
 
         log_analysis = analyze_log_text(
             log_data["combined_log"]
@@ -795,5 +797,3 @@ def download_repository_snapshot(repo, commit_sha, destination, access_token=Non
         raise GitHubAPIError(
             f"Could not download repository snapshot: {exc}"
         ) from exc
-
-

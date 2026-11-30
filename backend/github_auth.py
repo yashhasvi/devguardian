@@ -244,8 +244,8 @@ def github_callback(code: str = "", state: str = "", error: str = ""):
         COOKIE_NAME,
         session,
         httponly=True,
-        secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
-        samesite=os.getenv("COOKIE_SAMESITE", "lax").lower(),
+        secure=os.getenv("COOKIE_SECURE", "true" if os.getenv("GITHUB_CALLBACK_URL", "").startswith("https://") else "false").lower() == "true",
+        samesite=os.getenv("COOKIE_SAMESITE", "none" if os.getenv("GITHUB_CALLBACK_URL", "").startswith("https://") else "lax").lower(),
         max_age=SESSION_DAYS * 24 * 60 * 60,
         path="/",
     )
