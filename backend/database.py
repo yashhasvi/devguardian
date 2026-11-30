@@ -530,11 +530,35 @@ def claim_workflow_run(repo_full_name, run_data):
         ).fetchone()
 
         if existing and existing["status"] in protected_statuses:
-            connection.rollback()
-            return {
-                "accepted": False,
-                "workflow_run": dict(existing),
-            }
+            latest_execution = connection.execute(
+                """
+                SELECT id, status FROM agent_executions
+                WHERE workflow_run_id = ?
+                ORDER BY id DESC LIMIT 1
+                """,
+                (existing["id"],),
+            ).fetchone()
+
+            # A previous request may have inserted the workflow row but the
+            # background task never started (for example, after a host restart).
+            # Re-queue only when there is no execution record; otherwise preserve
+            # the existing investigation and avoid duplicate concurrent work.
+            if latest_execution is not None:
+                connection.rollback()
+                return {
+                    "accepted": False,
+                    "workflow_run": dict(existing),
+                }
+
+            connection.execute(
+                """
+                UPDATE workflow_runs
+                SET status = 'investigating',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE github_run_id = ?
+                """,
+                (github_run_id,),
+            )
 
         name = run_data.get("name")
         branch = run_data.get("head_branch")
