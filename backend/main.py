@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, HttpUrl
 
 from database import (
     initialize_database,
+    initialize_project_analysis_tables,
     add_repository,
     get_repositories,
     save_workflow_run,
@@ -57,6 +58,7 @@ from github_projects import router as github_projects_router
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_database()
+    initialize_project_analysis_tables()
     yield
 
 
