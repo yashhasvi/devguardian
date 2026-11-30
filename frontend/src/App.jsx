@@ -544,7 +544,7 @@ function App() {
       stopped = true
       clearInterval(timer)
     }
-  }, [showDashboard, projectMode, demoTerminal])
+  }, [showDashboard, projectMode, demoTerminal, demoBase])
 
   if (!showDashboard) {
     return (
