@@ -913,7 +913,7 @@ def _build_project_analysis_report(
         "# DevGuardian Project Investigation",
         "",
         f"- Project: `{project_name}`",
-        f"- AI confidence estimate (not test verification): `{confidence:.0%}`",
+        (f"- AI confidence estimate (not test verification): `{confidence:.0%}`" if confidence and confidence > 0 else "- AI confidence estimate: Not provided by the model"),
         f"- Repair attempts: `{attempts}`",
         "",
         "## Root cause",
@@ -1006,8 +1006,8 @@ def process_uploaded_project(
         add_project_analysis_event(
             analysis_id,
             "baseline",
-            "Original test execution completed",
-            status="completed" if source_only or baseline["returncode"] == 0 else "failed",
+            "Original tests skipped - Docker unavailable" if source_only else "Original test execution completed",
+            status="skipped" if source_only else "completed" if baseline["returncode"] == 0 else "failed",
             details=baseline.get("logs", "")[-3000:],
         )
 
@@ -1208,7 +1208,7 @@ def process_uploaded_project(
                     analysis_id,
                     "verification",
                     "Test verification skipped - Docker unavailable",
-                    status="completed",
+                    status="skipped",
                     details="The proposed patch was generated but was not executed. No test-pass claim is made.",
                 )
                 add_project_analysis_event(
