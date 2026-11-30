@@ -976,14 +976,18 @@ function App() {
             <StatCard
               icon={XCircle}
               label="Original tests"
-              value={beforeSummary.match(/(\d+) failed/)?.[1] ?? '?'}
+              value={beforeSummary.toLowerCase().includes('not run')
+                ? 'Not run'
+                : beforeSummary.match(/(\d+) failed/)?.[1] ?? 'N/A'}
               detail={beforeSummary}
               tone="red"
             />
             <StatCard
               icon={CheckCircle2}
               label="Tests after repair"
-              value={afterSummary.match(/(\d+) passed/)?.[1] ?? '?'}
+              value={afterSummary.toLowerCase().includes('not run')
+                ? 'Not run'
+                : afterSummary.match(/(\d+) passed/)?.[1] ?? 'N/A'}
               detail={afterSummary}
               tone="green"
             />
