@@ -179,16 +179,24 @@ Important settings:
 - COOKIE_SECURE — Secure-cookie setting.
 - WEBHOOK_SECRET — GitHub webhook secret, when webhook verification is used.
 
-## Demo and test projects
+## Demo projects
 
-The 	rap-pack-tests directory contains sample projects for testing DevGuardian's repair workflow.
+Download these sample projects to test DevGuardian's ZIP upload and automated repair workflows.
 
-Available archives:
+| Demo project | Download |
+|---|---|
+| Invoice demo | [Download ZIP](https://github.com/yashhasvi/devguardian/raw/refs/heads/main/demo-downloads/devguardian_invoice_demo.zip) |
+| Checkout demo | [Download ZIP](https://github.com/yashhasvi/devguardian/raw/refs/heads/main/demo-downloads/devguardian_checkout_demo.zip) |
+| Original demo project | [Download ZIP](https://github.com/yashhasvi/devguardian/raw/refs/heads/main/demo-downloads/devguardian-demo.zip) |
 
-- 	rap16.zip
-- 	rap17.zip
+## Trap pack tests
 
-The separate demo target repository used during development is:
+Use these sample projects to test DevGuardian's repair and validation workflow.
+
+- [Download Trap 16](https://github.com/yashhasvi/devguardian/raw/refs/heads/main/trap-pack-tests/trap16.zip)
+- [Download Trap 17](https://github.com/yashhasvi/devguardian/raw/refs/heads/main/trap-pack-tests/trap17.zip)
+
+The separate demo target repository is:
 
 https://github.com/yashhasvi/devguardian-demo
 
