@@ -231,31 +231,19 @@ function App() {
     setError('')
 
     try {
-      const investigationResponse = await fetch(`${BASE}/investigation`)
-
-      if (!investigationResponse.ok) {
-        throw new Error(`Investigation failed: HTTP ${investigationResponse.status}`)
+      const response = await fetch(`${BASE}/result`)
+      if (!response.ok) {
+        throw new Error(
+          response.status === 404
+            ? 'The demo investigation has not been created yet. Start it again from Quick Start.'
+            : `Result API returned HTTP ${response.status}`
+        )
       }
 
-      const [resultResponse, timelineResponse, reportResponse] = await Promise.all([
-        fetch(`${BASE}/result`),
-        fetch(`${BASE}/timeline`),
-        fetch(`${BASE}/report`),
-      ])
-
-      if (!resultResponse.ok) throw new Error(`Result API returned HTTP ${resultResponse.status}`)
-      if (!timelineResponse.ok) throw new Error(`Timeline API returned HTTP ${timelineResponse.status}`)
-      if (!reportResponse.ok) throw new Error(`Report API returned HTTP ${reportResponse.status}`)
-
-      const [resultData, timelineData, reportData] = await Promise.all([
-        resultResponse.json(),
-        timelineResponse.json(),
-        reportResponse.json(),
-      ])
-
+      const resultData = await response.json()
       setData(resultData)
-      setTimeline(timelineData.timeline || resultData.timeline || [])
-      setReport(reportData.report_markdown || resultData.report_markdown || '')
+      setTimeline(resultData.timeline || [])
+      setReport(resultData.report_markdown || '')
       setLastUpdated(new Date())
     } catch (err) {
       setError(err.message || 'Could not connect to DevGuardian backend.')
@@ -268,26 +256,27 @@ function App() {
   const exploreDemo = async () => {
     setDemoStarting(true)
     setError('')
+    setData(null)
+    setTimeline([])
+    setReport('')
 
     try {
-      const response = await fetch(`${API}/api/repositories`, {
+      const response = await fetch(`${API}/api/demo/analyze`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          full_name: REPO,
-          url: 'https://github.com/yashhasvi/devguardian-demo',
-        }),
       })
+      const result = await response.json().catch(() => ({}))
 
       if (!response.ok) {
-        const details = await response.json().catch(() => ({}))
-        throw new Error(details.detail || `Registration failed: HTTP ${response.status}`)
+        throw new Error(
+          typeof result.detail === 'string'
+            ? result.detail
+            : result.detail?.message || `Demo could not start: HTTP ${response.status}`
+        )
       }
 
       setShowDashboard(true)
-      loadInvestigation()
     } catch (err) {
-      setError(err.message || 'Could not open the demo.')
+      setError(err.message || 'Could not start the demo investigation.')
     } finally {
       setDemoStarting(false)
     }
@@ -513,6 +502,39 @@ function App() {
   const after = execution?.tests_after_summary || 'Not available'
   const diff = execution?.patch_diff || ''
   const modifiedFiles = execution?.files_modified || []
+  const demoStatus = execution?.status || workflow?.status || 'queued'
+  const demoTerminal = ['recovered', 'needs_human_review', 'failed', 'baseline_already_passing'].includes(demoStatus)
+
+  useEffect(() => {
+    if (!showDashboard || projectMode || demoTerminal) return
+
+    let stopped = false
+    const refresh = async () => {
+      try {
+        const response = await fetch(`${BASE}/result`)
+        if (response.status === 404) return
+        if (!response.ok) throw new Error(`Result API returned HTTP ${response.status}`)
+        const resultData = await response.json()
+        if (stopped) return
+        setData(resultData)
+        setTimeline(resultData.timeline || [])
+        setReport(resultData.report_markdown || '')
+        setLastUpdated(new Date())
+        setError('')
+      } catch (err) {
+        if (!stopped) setError(err.message || 'Could not refresh the investigation.')
+      } finally {
+        if (!stopped) setLoading(false)
+      }
+    }
+
+    refresh()
+    const timer = setInterval(refresh, 2500)
+    return () => {
+      stopped = true
+      clearInterval(timer)
+    }
+  }, [showDashboard, projectMode, demoTerminal])
 
   if (!showDashboard) {
     return (
@@ -857,7 +879,7 @@ function App() {
           )}
 
           <footer className="mt-12 text-center text-xs text-slate-600">
-            DevGuardian ? AI investigation ? Isolated Docker verification
+            DevGuardian | AI investigation | Evidence-based test verification
           </footer>
         </main>
       </div>
@@ -875,13 +897,18 @@ function App() {
     const files = analysis?.files_modified || []
 
     const beforeSummary = analysis?.tests_before_summary || 'Awaiting original test results'
-    const afterSummary = analysis?.tests_after_summary || 'Awaiting Docker verification'
+    const afterSummary = analysis?.tests_after_summary || (
+      status === 'needs_human_review'
+        ? 'Not run - Docker unavailable; patch is unverified'
+        : 'Awaiting test results'
+    )
 
     const steps = [
-      ['baseline', 'Run original tests in Docker'],
+      ['baseline', 'Run original tests when a runner is available'],
       ['context', 'Collect project source and test context'],
       ['analysis', 'Investigate failure with Groq'],
-      ['docker_attempt_1', 'Verify proposed repair in Docker'],
+      ['verification', 'Verify proposed repair'],
+      ['review', 'Human review / final outcome'],
       ['completed', 'Save investigation report'],
     ]
 
@@ -918,7 +945,7 @@ function App() {
               {uploadResult?.project_name || 'Uploaded project'} ? {activeProjectId}
             </p>
             <p className="mt-2 text-sm text-slate-500">
-              AI-assisted debugging with isolated Docker verification. The uploaded original is not modified.
+              AI-assisted debugging with isolated test verification when a runner is available. The uploaded original is not modified.
             </p>
           </section>
 
@@ -969,9 +996,9 @@ function App() {
             />
             <div className="space-y-4">
               {steps.map(([key, label]) => {
-                const event = timelineEvents.find(item => item.step_key === key)
-                const done = event?.status === 'completed'
-                const active = event?.status === 'running'
+                const event = [...timelineEvents].reverse().find(item => item.step_key === key)
+                const done = event?.status === 'completed' || (key === 'completed' && !running)
+                const active = event?.status === 'running' && running
 
                 return (
                   <div key={key} className="flex items-center gap-3">
@@ -1030,8 +1057,8 @@ function App() {
                 <div className="rounded-xl border border-white/[0.07] bg-[#111722] p-5">
                   <SectionTitle
                     icon={ShieldCheck}
-                    title="Docker verification"
-                    subtitle="Original and proposed code test results"
+                    title="Test verification"
+                    subtitle="Actual original and proposed code test results"
                   />
                   <div className={`rounded-lg border p-4 ${
                     recovered
@@ -1227,9 +1254,21 @@ function App() {
                       <span className="rounded-full border border-white/[0.08] px-2.5 py-1 text-xs text-slate-400">GitHub Actions</span>
                       <span className="rounded-full border border-white/[0.08] px-2.5 py-1 text-xs text-slate-400">Run #{workflow?.github_run_id || RUN_ID}</span>
                     </div>
-                    <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">Your build is recovered.</h2>
+                    <h2 className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+                      {demoStatus === 'recovered' ? 'Your build is recovered.' :
+                        demoStatus === 'needs_human_review' ? 'Human review required.' :
+                          demoStatus === 'failed' ? 'Investigation failed.' :
+                            demoStatus === 'baseline_already_passing' ? 'No repair was needed.' :
+                              'Investigating the failed workflow.'}
+                    </h2>
                     <p className="mt-2 text-sm text-slate-400">
-                      DevGuardian investigated the failed workflow and verified a proposed repair.
+                      {demoStatus === 'recovered'
+                        ? 'The proposed repair passed isolated Docker verification.'
+                        : demoStatus === 'needs_human_review'
+                          ? 'A repair proposal is available, but this environment did not verify it.'
+                          : demoStatus === 'failed'
+                            ? 'The investigation could not complete. Review the error details below.'
+                            : 'DevGuardian is collecting workflow evidence and investigating the failure.'}
                     </p>
                   </div>
                   <div className="text-left md:text-right">
@@ -1278,32 +1317,43 @@ function App() {
                   </div>
 
                   <div className="rounded-xl border border-white/[0.07] bg-[#111722] p-5">
-                    <SectionTitle icon={ShieldCheck} title="Docker verification" subtitle="Isolated test execution" />
-                    <div className="flex items-center gap-3 rounded-lg border border-emerald-500/15 bg-emerald-500/[0.06] p-4">
-                      <div className="rounded-full bg-emerald-400/10 p-2 text-emerald-400"><CheckCircle2 size={22} /></div>
+                    <SectionTitle icon={ShieldCheck} title="Test verification" subtitle="Actual original and patched test results" />
+                    <div className={`flex items-center gap-3 rounded-lg border p-4 ${
+                      demoStatus === 'recovered'
+                        ? 'border-emerald-500/15 bg-emerald-500/[0.06]'
+                        : 'border-white/[0.07] bg-[#090e16]'
+                    }`}>
+                      <div className={`rounded-full p-2 ${
+                        demoStatus === 'recovered' ? 'bg-emerald-400/10 text-emerald-400' : 'bg-amber-400/10 text-amber-300'
+                      }`}>
+                        {demoStatus === 'recovered' ? <CheckCircle2 size={22} /> : <AlertCircle size={22} />}
+                      </div>
                       <div>
-                        <p className="text-sm font-semibold text-emerald-300">Repair verified</p>
-                        <p className="mt-1 text-xs text-slate-400">All tests passed after the proposed patch.</p>
+                        <p className="text-sm font-semibold text-slate-200">
+                          {demoStatus === 'recovered' ? 'Repair verified' :
+                            demoStatus === 'needs_human_review' ? 'Not verified - human review required' :
+                              demoStatus === 'failed' ? 'Verification unavailable' :
+                                'Verification in progress'}
+                        </p>
+                        <p className="mt-1 text-xs text-slate-400">
+                          {demoStatus === 'recovered'
+                            ? 'The patched project passed isolated Docker tests.'
+                            : demoStatus === 'needs_human_review'
+                              ? 'The proposed patch has not been executed in this environment.'
+                              : 'Results will appear when the investigation finishes.'}
+                        </p>
                       </div>
                     </div>
                     <div className="mt-5 space-y-4">
                       <div>
-                        <div className="mb-2 flex justify-between text-xs">
-                          <span className="text-slate-400">Before repair</span>
-                          <span className="text-rose-400">1 failed Â· 2 passed</span>
-                        </div>
-                        <div className="flex h-2 overflow-hidden rounded-full bg-slate-800">
-                          <div className="w-1/3 bg-rose-400" /><div className="w-2/3 bg-emerald-400" />
-                        </div>
+                        <p className="text-xs text-slate-400">Before repair</p>
+                        <p className="mt-1 text-sm text-slate-300">{before}</p>
                       </div>
                       <div>
-                        <div className="mb-2 flex justify-between text-xs">
-                          <span className="text-slate-400">After repair</span>
-                          <span className="text-emerald-400">3 passed</span>
-                        </div>
-                        <div className="flex h-2 overflow-hidden rounded-full bg-slate-800">
-                          <div className="w-full bg-emerald-400" />
-                        </div>
+                        <p className="text-xs text-slate-400">After repair</p>
+                        <p className="mt-1 text-sm text-slate-300">
+                          {execution?.tests_after_summary || (demoStatus === 'needs_human_review' ? 'Not run - Docker unavailable; patch is unverified.' : 'Awaiting verification.')}
+                        </p>
                       </div>
                     </div>
                     <div className="mt-5 border-t border-white/[0.06] pt-4">
