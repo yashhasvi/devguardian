@@ -7,7 +7,7 @@ import {
   XCircle, Zap
 } from 'lucide-react'
 
-const API = 'http://127.0.0.1:8000'
+const API = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 const REPO = 'yashhasvi/devguardian-demo'
 const RUN_ID = '45779031691'
 const BASE = `${API}/api/github/yashhasvi/devguardian-demo/runs/${RUN_ID}`

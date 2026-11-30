@@ -1,4 +1,4 @@
-﻿
+
 import os
 import re
 import hmac
@@ -82,6 +82,7 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "https://devvguardian.netlify.app",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -1317,10 +1318,3 @@ def get_uploaded_project_analysis(project_id: str, request: Request):
         "project_status": project.get("status"),
         "analysis": analysis,
     }
-
-
-
-
-
-
-

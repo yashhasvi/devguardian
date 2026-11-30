@@ -1,4 +1,4 @@
-﻿import os
+import os
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -245,7 +245,7 @@ def github_callback(code: str = "", state: str = "", error: str = ""):
         session,
         httponly=True,
         secure=os.getenv("COOKIE_SECURE", "false").lower() == "true",
-        samesite="lax",
+        samesite=os.getenv("COOKIE_SAMESITE", "lax").lower(),
         max_age=SESSION_DAYS * 24 * 60 * 60,
         path="/",
     )

@@ -62,3 +62,6 @@ backend/*.pre-final-backup
 
 # Local environment inventory
 backend/installed_packages.txt
+
+# Local Netlify folder
+.netlify
