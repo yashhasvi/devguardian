@@ -1,9 +1,10 @@
-
+﻿
 import difflib
 import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import uuid
 
@@ -23,7 +24,7 @@ class DockerRunnerError(Exception):
     pass
 
 
-def _run_command(command, timeout):
+def _run_command(command, timeout, cwd=None, env=None):
     try:
         result = subprocess.run(
             command,
@@ -33,6 +34,11 @@ def _run_command(command, timeout):
             errors="replace",
             timeout=timeout,
             check=False,
+            cwd=cwd,
+            env=env if env is not None else {
+                **os.environ,
+                "DOCKER_BUILDKIT": "1",
+            },
         )
 
         return {
@@ -61,8 +67,7 @@ def _run_command(command, timeout):
 
     except FileNotFoundError as exc:
         raise DockerRunnerError(
-            "Docker CLI was not found. Install Docker Desktop and "
-            "make sure its command-line tools are available."
+            "Required command was not found."
         ) from exc
 
 
@@ -141,31 +146,20 @@ def _copy_repository(source, destination):
 
 def _build_test_image(repo_root, image_name, timeout):
     """
-    Build an isolated Python test image.
-
-    Only requirements.txt is copied into the image build context.
-    Repository source code is mounted separately at test time.
+    Build the isolated Python test image using Docker Buildx.
     """
 
-    build_dir = Path(
-        tempfile.mkdtemp(prefix="devguardian-build-")
-    )
+    build_dir = Path(tempfile.mkdtemp(prefix="devguardian-build-"))
 
-    requirements = repo_root / "requirements.txt"
+    try:
+        requirements = Path(repo_root) / "requirements.txt"
 
-    if requirements.is_file():
-        shutil.copy2(
-            requirements,
-            build_dir / "requirements.txt",
-        )
-    else:
-        (build_dir / "requirements.txt").write_text(
-            "",
-            encoding="utf-8",
-        )
+        if requirements.is_file():
+            shutil.copy2(requirements, build_dir / "requirements.txt")
+        else:
+            (build_dir / "requirements.txt").write_text("", encoding="utf-8")
 
-    dockerfile = """
-FROM python:3.12-slim
+        dockerfile = """FROM python:3.12-slim
 
 WORKDIR /workspace
 
@@ -183,17 +177,16 @@ ENV HOME=/tmp
 CMD ["python", "-m", "pytest", "-q"]
 """
 
-    (build_dir / "Dockerfile").write_text(
-        dockerfile,
-        encoding="utf-8",
-    )
+        (build_dir / "Dockerfile").write_text(dockerfile, encoding="utf-8")
 
-    try:
         result = _run_command(
             [
                 "docker",
+                "buildx",
                 "build",
-                "--pull",
+                "--load",
+                "--progress",
+                "plain",
                 "--tag",
                 image_name,
                 str(build_dir),
@@ -203,7 +196,7 @@ CMD ["python", "-m", "pytest", "-q"]
 
         if result["returncode"] != 0:
             raise DockerRunnerError(
-                "Docker test image build failed.\n"
+                "Docker Buildx image build failed.\n"
                 + result["stdout"][-5000:]
                 + "\n"
                 + result["stderr"][-5000:]
@@ -333,6 +326,80 @@ def _extract_test_summary(output):
     return summary
 
 
+
+def _run_pytest_subprocess(
+    repo_path,
+    test_command=None,
+    timeout=DEFAULT_TIMEOUT,
+):
+    """
+    Execute pytest in a temporary repository copy without Docker.
+    """
+
+    repo_path = Path(repo_path).resolve()
+    deps = repo_path.parent / f"{repo_path.name}_deps"
+
+    env = {
+        **os.environ,
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "PYTHONPATH": str(deps),
+    }
+
+    requirements = repo_path / "requirements.txt"
+
+    if (
+        requirements.is_file()
+        and requirements.read_text(encoding="utf-8").strip()
+    ):
+        install = _run_command(
+            [
+                sys.executable,
+                "-m",
+                "pip",
+                "install",
+                "--quiet",
+                "--target",
+                str(deps),
+                "-r",
+                str(requirements),
+            ],
+            timeout=BUILD_TIMEOUT,
+            env=env,
+        )
+
+        if install["returncode"] != 0:
+            raise DockerRunnerError(
+                "Subprocess dependency installation failed.\n"
+                + install["stderr"][-3000:]
+            )
+
+    command = test_command or [
+        sys.executable,
+        "-m",
+        "pytest",
+        "-q",
+    ]
+
+    result = _run_command(
+        command,
+        timeout=timeout,
+        cwd=repo_path,
+        env=env,
+    )
+
+    output = (
+        result["stdout"] + "\n" + result["stderr"]
+    ).strip()
+
+    return {
+        "returncode": result["returncode"],
+        "passed": result["returncode"] == 0,
+        "timed_out": result["timed_out"],
+        "logs": output[-20000:],
+        "summary": _extract_test_summary(output),
+    }
+
+
 def _make_unified_diff(filename, original, patched):
     diff = difflib.unified_diff(
         original.splitlines(keepends=True),
@@ -351,29 +418,10 @@ def verify_patch(
     test_command=None,
     timeout=DEFAULT_TIMEOUT,
 ):
-    """
-    Run baseline and patched pytest tests in Docker.
-
-    Returns:
-        status:
-            recovered
-            needs_human_review
-            baseline_already_passing
-
-        baseline:
-            Original test execution.
-
-        after:
-            Patched test execution.
-
-        patch_diff:
-            Unified diff between original and patched file.
-    """
+    """Verify a proposed patch using Docker or subprocess."""
 
     if not isinstance(patched_content, str):
-        raise DockerRunnerError(
-            "patched_content must be a string."
-        )
+        raise DockerRunnerError("patched_content must be a string.")
 
     source_root = _validate_repo_path(repo_path)
     relative_path = _validate_relative_file(file_path)
@@ -381,60 +429,32 @@ def verify_patch(
     original_file = source_root.joinpath(*relative_path.parts).resolve()
 
     if not original_file.is_relative_to(source_root):
-        raise DockerRunnerError(
-            "Patch file resolves outside the repository."
-        )
+        raise DockerRunnerError("Patch file resolves outside the repository.")
 
     if original_file.is_symlink() or not original_file.is_file():
-        raise DockerRunnerError(
-            "Patch target must be an existing regular file."
-        )
+        raise DockerRunnerError("Patch target must be an existing regular file.")
 
-    original_content = original_file.read_text(
-        encoding="utf-8",
-    )
+    original_content = original_file.read_text(encoding="utf-8")
 
     if original_content == patched_content:
-        raise DockerRunnerError(
-            "The proposed patch does not change the file."
-        )
+        raise DockerRunnerError("The proposed patch does not change the file.")
 
-    image_name = (
-        f"{DOCKER_IMAGE_BASE}:{uuid.uuid4().hex[:12]}"
-    )
+    image_name = f"{DOCKER_IMAGE_BASE}:{uuid.uuid4().hex[:12]}"
 
-    with tempfile.TemporaryDirectory(
-        prefix="devguardian-run-"
-    ) as temporary_directory:
-
+    with tempfile.TemporaryDirectory(prefix="devguardian-run-") as temporary_directory:
         temporary_root = Path(temporary_directory)
-
         baseline_root = temporary_root / "baseline"
         patched_root = temporary_root / "patched"
 
-        _copy_repository(
-            source_root,
-            baseline_root,
-        )
+        _copy_repository(source_root, baseline_root)
+        _copy_repository(source_root, patched_root)
 
-        _copy_repository(
-            source_root,
-            patched_root,
-        )
-
-        patched_file = patched_root.joinpath(
-            *relative_path.parts
-        )
+        patched_file = patched_root.joinpath(*relative_path.parts)
 
         if patched_file.is_symlink():
-            raise DockerRunnerError(
-                "Patch target cannot be a symbolic link."
-            )
+            raise DockerRunnerError("Patch target cannot be a symbolic link.")
 
-        patched_file.write_text(
-            patched_content,
-            encoding="utf-8",
-        )
+        patched_file.write_text(patched_content, encoding="utf-8")
 
         patch_diff = _make_unified_diff(
             relative_path.as_posix(),
@@ -442,58 +462,77 @@ def verify_patch(
             patched_content,
         )
 
-        _check_docker()
+        requested_runner = os.getenv(
+            "DEVGUARDIAN_RUNNER", "docker"
+        ).strip().lower()
 
-        try:
-            _build_test_image(
-                source_root,
-                image_name,
-                BUILD_TIMEOUT,
-            )
+        if requested_runner != "docker":
+            raise DockerRunnerError('Only Docker execution is permitted. Set DEVGUARDIAN_RUNNER=docker.')
+        use_docker = True
 
-            baseline = _run_pytest_in_docker(
-                image_name,
+        if use_docker:
+            try:
+                _check_docker()
+            except DockerRunnerError:
+                raise
+
+        if use_docker:
+            runner = "docker"
+
+            try:
+                _build_test_image(source_root, image_name, BUILD_TIMEOUT)
+
+                baseline = _run_pytest_in_docker(
+                    image_name,
+                    baseline_root,
+                    test_command=test_command,
+                    timeout=timeout,
+                )
+
+                after = _run_pytest_in_docker(
+                    image_name,
+                    patched_root,
+                    test_command=test_command,
+                    timeout=timeout,
+                )
+
+            finally:
+                _run_command(
+                    ["docker", "image", "rm", "--force", image_name],
+                    timeout=30,
+                )
+
+        else:
+            runner = "subprocess"
+
+            baseline = _run_pytest_subprocess(
                 baseline_root,
                 test_command=test_command,
                 timeout=timeout,
             )
 
-            after = _run_pytest_in_docker(
-                image_name,
+            after = _run_pytest_subprocess(
                 patched_root,
                 test_command=test_command,
                 timeout=timeout,
             )
 
-            if baseline["returncode"] == 0:
-                status = "baseline_already_passing"
+        if baseline["returncode"] == 0:
+            status = "baseline_already_passing"
+        elif after["returncode"] == 0:
+            status = "recovered"
+        else:
+            status = "needs_human_review"
 
-            elif after["returncode"] == 0:
-                status = "recovered"
-
-            else:
-                status = "needs_human_review"
-
-            return {
-                "status": status,
-                "baseline": baseline,
-                "after": after,
-                "patch_diff": patch_diff,
-                "file_path": relative_path.as_posix(),
-                "image": image_name,
-            }
-
-        finally:
-            _run_command(
-                [
-                    "docker",
-                    "image",
-                    "rm",
-                    "--force",
-                    image_name,
-                ],
-                timeout=30,
-            )
+        return {
+            "status": status,
+            "runner": runner,
+            "baseline": baseline,
+            "after": after,
+            "patch_diff": patch_diff,
+            "file_path": relative_path.as_posix(),
+            "image": image_name if runner == "docker" else None,
+        }
 
 
 def run_baseline_tests(
@@ -501,12 +540,7 @@ def run_baseline_tests(
     test_command=None,
     timeout=DEFAULT_TIMEOUT,
 ):
-    """
-    Run the original project tests in an isolated temporary copy.
-
-    The uploaded source directory is never mounted into the container.
-    Returns the baseline pytest execution result.
-    """
+    """Run baseline tests using Docker or subprocess."""
 
     source_root = _validate_repo_path(repo_path)
 
@@ -519,33 +553,55 @@ def run_baseline_tests(
     ) as temporary_directory:
 
         baseline_root = Path(temporary_directory) / "repository"
-
         _copy_repository(source_root, baseline_root)
 
-        _check_docker()
+        requested_runner = os.getenv(
+            "DEVGUARDIAN_RUNNER", "docker"
+        ).strip().lower()
 
-        try:
-            _build_test_image(
-                source_root,
-                image_name,
-                BUILD_TIMEOUT,
-            )
+        if requested_runner != "docker":
+            raise DockerRunnerError('Only Docker execution is permitted. Set DEVGUARDIAN_RUNNER=docker.')
+        use_docker = True
 
-            return _run_pytest_in_docker(
-                image_name,
+        if use_docker:
+            try:
+                _check_docker()
+            except DockerRunnerError:
+                raise
+
+        if use_docker:
+            runner = "docker"
+
+            try:
+                _build_test_image(
+                    source_root,
+                    image_name,
+                    BUILD_TIMEOUT,
+                )
+
+                result = _run_pytest_in_docker(
+                    image_name,
+                    baseline_root,
+                    test_command=test_command,
+                    timeout=timeout,
+                )
+
+            finally:
+                _run_command(
+                    ["docker", "image", "rm", "--force", image_name],
+                    timeout=30,
+                )
+
+        else:
+            runner = "subprocess"
+
+            result = _run_pytest_subprocess(
                 baseline_root,
                 test_command=test_command,
                 timeout=timeout,
             )
 
-        finally:
-            _run_command(
-                [
-                    "docker",
-                    "image",
-                    "rm",
-                    "--force",
-                    image_name,
-                ],
-                timeout=30,
-            )
+        result["runner"] = runner
+        return result
+
+

@@ -1,4 +1,4 @@
-if (typeof window !== "undefined" && !window.__devguardianFetchWithCredentials) {
+﻿if (typeof window !== "undefined" && !window.__devguardianFetchWithCredentials) {
     window.__devguardianFetchWithCredentials = true;
     const originalFetch = window.fetch.bind(window);
     window.fetch = (input, init = {}) =>
@@ -939,7 +939,7 @@ function App() {
             onClick={() => setShowDashboard(false)}
             className="rounded-lg border border-white/10 px-4 py-2 text-xs text-slate-300 hover:bg-white/5"
           >
-            ← Back to workspace
+            â† Back to workspace
           </button>
         </header>
 
@@ -1221,7 +1221,7 @@ function App() {
                 onClick={() => setShowDashboard(false)}
                 className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 transition hover:bg-white/5"
               >
-                ← Back to home
+                â† Back to home
               </button>
 
               <span className="hidden text-xs text-slate-500 sm:block">
@@ -1290,15 +1290,15 @@ function App() {
                     <p className="mt-1 flex items-center gap-2 text-sm font-medium text-slate-200 md:justify-end">
                       <GitBranch size={15} /> {data.repository || REPO}
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">Branch: {workflow?.branch || 'â€”'}</p>
+                    <p className="mt-1 text-xs text-slate-500">Branch: {workflow?.branch || 'Ã¢â‚¬â€'}</p>
                   </div>
                 </section>
 
                 <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  <StatCard icon={Sparkles} label="AI confidence" value={execution?.confidence != null ? `${Math.round(execution.confidence * 100)}%` : 'â€”'} detail="Root-cause analysis confidence" tone="purple" />
-                  <StatCard icon={XCircle} label="Failed tests before" value={before.match(/(\d+) failed/)?.[1] ?? 'â€”'} detail={before} tone="red" />
-                  <StatCard icon={CheckCircle2} label="Tests passed after" value={after.match(/(\d+) passed/)?.[1] ?? 'â€”'} detail={after} tone="green" />
-                  <StatCard icon={Zap} label="Repair attempts" value={report.match(/Repair attempts:\s*(\d+)/i)?.[1] ?? 'â€”'} detail="AI repair attempts recorded" tone="default" />
+                  <StatCard icon={Sparkles} label="AI confidence" value={execution?.confidence != null ? `${Math.round(execution.confidence * 100)}%` : 'Ã¢â‚¬â€'} detail="Root-cause analysis confidence" tone="purple" />
+                  <StatCard icon={XCircle} label="Failed tests before" value={before.match(/(\d+) failed/)?.[1] ?? 'Ã¢â‚¬â€'} detail={before} tone="red" />
+                  <StatCard icon={CheckCircle2} label="Tests passed after" value={after.match(/(\d+) passed/)?.[1] ?? 'Ã¢â‚¬â€'} detail={after} tone="green" />
+                  <StatCard icon={Zap} label="Repair attempts" value={report.match(/Repair attempts:\s*`?(\d+)/i)?.[1] ?? 'Ã¢â‚¬â€'} detail="AI repair attempts recorded" tone="default" />
                 </section>
 
                 <section className="grid gap-5 xl:grid-cols-[1.35fr_0.85fr]">
@@ -1372,8 +1372,8 @@ function App() {
                     </div>
                     <div className="mt-5 border-t border-white/[0.06] pt-4">
                       <p className="text-xs text-slate-500">Execution status</p>
-                      <p className="mt-1 text-sm font-medium text-emerald-400">{execution?.status || 'â€”'}</p>
-                      <p className="mt-1 text-xs text-slate-500">Current step: {execution?.current_step || 'â€”'}</p>
+                      <p className="mt-1 text-sm font-medium text-emerald-400">{execution?.status || 'Ã¢â‚¬â€'}</p>
+                      <p className="mt-1 text-xs text-slate-500">Current step: {execution?.current_step || 'Ã¢â‚¬â€'}</p>
                     </div>
                   </div>
                 </section>
@@ -1418,7 +1418,7 @@ function App() {
                 </section>
 
                 <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-5 text-xs text-slate-600">
-                  <span className="flex items-center gap-2"><ShieldCheck size={14} /> Powered by DevGuardian Â· AI + Docker verification</span>
+                  <span className="flex items-center gap-2"><ShieldCheck size={14} /> Powered by DevGuardian Ã‚Â· AI + Docker verification</span>
                   <span>Run ID: {workflow?.github_run_id || demoRunId || RUN_ID}</span>
                 </footer>
               </>
@@ -1431,6 +1431,7 @@ function App() {
 }
 
 export default App
+
 
 
 
